@@ -11,7 +11,6 @@ class ProviderScreen extends StatefulWidget {
 }
 
 class _ProviderScreenState extends State<ProviderScreen> {
-  final TiffinService _service = TiffinService();
   int _selectedIndex = 0;
 
   @override
@@ -25,7 +24,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
       ),
       body: IndexedStack(
         index: _selectedIndex,
-        children: const [
+        children: [
           ProviderDashboardTab(),
           ProviderLedgerTab(),
           ProviderSettingsTab(),
@@ -46,8 +45,28 @@ class _ProviderScreenState extends State<ProviderScreen> {
   }
 }
 
-class ProviderDashboardTab extends StatelessWidget {
+class ProviderDashboardTab extends StatefulWidget {
   const ProviderDashboardTab({super.key});
+
+  @override
+  State<ProviderDashboardTab> createState() => _ProviderDashboardTabState();
+}
+
+class _ProviderDashboardTabState extends State<ProviderDashboardTab> {
+  final TiffinService _service = TiffinService();
+  final String _today = DateTime.now().toIso8601String().substring(0, 10);
+
+  void _toggleShift(String userId, Shift shift, int quantity, int price) {
+    setState(() {
+      _service.toggleShiftOrder(userId, _today, shift, quantity, price);
+    });
+  }
+
+  bool _isOn(Shift shift) {
+    return _service.orders.any(
+      (o) => o.shift == shift && o.status == 'on',
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -100,6 +119,7 @@ class ProviderDashboardTab extends StatelessWidget {
   }
 
   Widget _buildShiftControl(BuildContext context, Shift shift, String title, String lockTime, String price, bool isActive) {
+    final isOn = _isOn(shift);
     return Container(
       padding: const EdgeInsets.all(16),
       margin: const EdgeInsets.only(bottom: 12),
@@ -122,8 +142,8 @@ class ProviderDashboardTab extends StatelessWidget {
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
-                  isActive ? 'Active' : 'Paused',
-                  style: TextStyle(color: isActive ? TiffinTheme.brand : TiffinTheme.inkSecondary, fontSize: 11),
+                  isOn ? 'Active' : 'Paused',
+                  style: TextStyle(color: isOn ? TiffinTheme.brand : TiffinTheme.inkSecondary, fontSize: 11),
                 ),
               ),
             ],
@@ -137,9 +157,9 @@ class ProviderDashboardTab extends StatelessWidget {
                 child: Text(price, style: const TextStyle(fontSize: 14, color: TiffinTheme.inkMuted)),
               ),
               IconButton(
-                icon: const Icon(Icons.lock_open, size: 20, color: TiffinTheme.warn),
-                tooltip: 'Override lock',
-                onPressed: () {},
+                icon: Icon(isOn ? Icons.lock : Icons.lock_open, size: 20, color: TiffinTheme.warn),
+                tooltip: isOn ? 'Pause shift' : 'Resume shift',
+                onPressed: () => _toggleShift('kitchen_1', shift, 1, 60),
               ),
             ],
           ),
@@ -149,19 +169,36 @@ class ProviderDashboardTab extends StatelessWidget {
   }
 }
 
-class ProviderLedgerTab extends StatelessWidget {
+class ProviderLedgerTab extends StatefulWidget {
   const ProviderLedgerTab({super.key});
 
   @override
+  State<ProviderLedgerTab> createState() => _ProviderLedgerTabState();
+}
+
+class _ProviderLedgerTabState extends State<ProviderLedgerTab> {
+  final TiffinService _service = TiffinService();
+
+  @override
   Widget build(BuildContext context) {
+    final orders = _service.orders;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         const Text('Provider Khata & Monthly Ledger', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: TiffinTheme.inkPrimary)),
         const SizedBox(height: 16),
-        _buildLedgerEntry(context, 15, 'Dec 2026', 'Advance received', 5000),
-        _buildLedgerEntry(context, 12, 'Nov 2026', 'Tiffin deliveries', -3200),
-        _buildLedgerEntry(context, 8, 'Oct 2026', 'Late payment surcharge', -150),
+        if (orders.isEmpty)
+          const Center(
+            child: Text('No orders yet. Manage shifts on the Dashboard tab.',
+                style: TextStyle(color: TiffinTheme.inkSecondary)),
+          )
+        else
+          ...orders.map((o) => ListTile(
+                title: Text('${o.shift} shift — ${o.quantity} tiffin(s)'),
+                subtitle: Text('${o.date} · ${o.status == 'on' ? 'Active' : 'Paused'}'),
+                trailing: Text('₹${o.priceSnapshot * o.quantity}.00',
+                    style: TextStyle(color: o.status == 'on' ? TiffinTheme.ok : TiffinTheme.warn, fontWeight: FontWeight.bold)),
+              )),
         const SizedBox(height: 24),
         Container(
           padding: const EdgeInsets.all(16),
@@ -174,34 +211,46 @@ class ProviderLedgerTab extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text('Current Monthly Balance', style: TextStyle(fontWeight: FontWeight.bold, color: TiffinTheme.inkPrimary)),
-              Text('₹1,650.00', style: const TextStyle(color: TiffinTheme.ok, fontWeight: FontWeight.bold)),
+              Text('₹${_service.customerBalance.toDouble().toStringAsFixed(2)}',
+                  style: const TextStyle(color: TiffinTheme.ok, fontWeight: FontWeight.bold)),
             ],
           ),
         ),
       ],
     );
   }
-
-  Widget _buildLedgerEntry(BuildContext context, int count, String month, String description, int amount) {
-    return ListTile(
-      title: Text(description),
-      subtitle: Text(month),
-      trailing: Text('₹$amount.00', style: TextStyle(color: amount >= 0 ? TiffinTheme.ok : TiffinTheme.warn)),
-    );
-  }
 }
 
-class ProviderSettingsTab extends StatelessWidget {
+class ProviderSettingsTab extends StatefulWidget {
   const ProviderSettingsTab({super.key});
+
+  @override
+  State<ProviderSettingsTab> createState() => _ProviderSettingsTabState();
+}
+
+class _ProviderSettingsTabState extends State<ProviderSettingsTab> {
+  final TextEditingController _morningPrice = TextEditingController(text: '60.00');
+  final TextEditingController _noonPrice = TextEditingController(text: '80.00');
+  final TextEditingController _nightPrice = TextEditingController(text: '90.00');
+  final TextEditingController _cutoff = TextEditingController(text: '00:00');
+
+  @override
+  void dispose() {
+    _morningPrice.dispose();
+    _noonPrice.dispose();
+    _nightPrice.dispose();
+    _cutoff.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        _buildPriceSetting(context, Shift.morning, 'Morning Tiffin Price', '₹60.00'),
-        _buildPriceSetting(context, Shift.noon, 'Noon Tiffin Price', '₹80.00'),
-        _buildPriceSetting(context, Shift.night, 'Night Tiffin Price', '₹90.00'),
+        _buildPriceSetting(context, Shift.morning, 'Morning Tiffin Price', _morningPrice),
+        _buildPriceSetting(context, Shift.noon, 'Noon Tiffin Price', _noonPrice),
+        _buildPriceSetting(context, Shift.night, 'Night Tiffin Price', _nightPrice),
         const SizedBox(height: 24),
         _buildCutoffSetting(context),
         _buildHolidaySetting(context),
@@ -209,7 +258,7 @@ class ProviderSettingsTab extends StatelessWidget {
     );
   }
 
-  Widget _buildPriceSetting(BuildContext context, Shift shift, String label, String current) {
+  Widget _buildPriceSetting(BuildContext context, Shift shift, String label, TextEditingController controller) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
@@ -218,6 +267,7 @@ class ProviderSettingsTab extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: TextField(
+              controller: controller,
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
                 hintText: '₹0.00',
@@ -241,6 +291,7 @@ class ProviderSettingsTab extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: TextField(
+              controller: _cutoff,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
                 hintText: '00:00',
@@ -259,7 +310,11 @@ class ProviderSettingsTab extends StatelessWidget {
       child: ListTile(
         title: const Text('Add Holiday'),
         trailing: const Icon(Icons.add_circle_outline),
-        onTap: () {},
+        onTap: () {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Holiday added')),
+          );
+        },
       ),
     );
   }

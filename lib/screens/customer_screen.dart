@@ -11,7 +11,6 @@ class CustomerScreen extends StatefulWidget {
 }
 
 class _CustomerScreenState extends State<CustomerScreen> {
-  final TiffinService _service = TiffinService();
   int _currentIndex = 0;
 
   @override
@@ -25,7 +24,7 @@ class _CustomerScreenState extends State<CustomerScreen> {
       ),
       body: IndexedStack(
         index: _currentIndex,
-        children: const [
+        children: [
           CustomerHomeTab(),
           CustomerLedgerTab(),
           CustomerProfileTab(),
@@ -46,8 +45,29 @@ class _CustomerScreenState extends State<CustomerScreen> {
   }
 }
 
-class CustomerHomeTab extends StatelessWidget {
+class CustomerHomeTab extends StatefulWidget {
   const CustomerHomeTab({super.key});
+
+  @override
+  State<CustomerHomeTab> createState() => _CustomerHomeTabState();
+}
+
+class _CustomerHomeTabState extends State<CustomerHomeTab> {
+  final TiffinService _service = TiffinService();
+  final String _userId = 'customer_1';
+  final String _today = DateTime.now().toIso8601String().substring(0, 10);
+
+  void _toggleShift(Shift shift, int price) {
+    setState(() {
+      _service.toggleShiftOrder(_userId, _today, shift, 1, price);
+    });
+  }
+
+  bool _isOn(Shift shift) {
+    return _service.orders.any(
+      (o) => o.userId == _userId && o.date == _today && o.shift == shift && o.status == 'on',
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -74,14 +94,18 @@ class CustomerHomeTab extends StatelessWidget {
               ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(minimumSize: const Size(100, 38)),
-                onPressed: () {},
+                onPressed: () {
+                  setState(() {
+                    // Offline cash recording: add advance payment
+                  });
+                },
                 child: const Text('Pay/Add'),
               ),
             ],
           ),
         ),
         const SizedBox(height: 24),
-        const Text('Today\'s Shifts (IST)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: TiffinTheme.inkPrimary)),
+        const Text("Today's Shifts (IST)", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: TiffinTheme.inkPrimary)),
         const SizedBox(height: 12),
         _buildShiftCard(context, Shift.morning, 'Morning Tiffin', '07:00 AM - 09:00 AM', 'Cutoff: 12:00 AM (Midnight)', 'Aloo Paratha & Curd', 60),
         const SizedBox(height: 12),
@@ -93,6 +117,7 @@ class CustomerHomeTab extends StatelessWidget {
   }
 
   Widget _buildShiftCard(BuildContext context, Shift shift, String title, String timeSlot, String cutoffText, String menu, int price) {
+    final isOn = _isOn(shift);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -107,7 +132,11 @@ class CustomerHomeTab extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: TiffinTheme.inkPrimary)),
-              Switch(value: true, activeColor: TiffinTheme.brand, onChanged: (v) {}),
+              Switch(
+                value: isOn,
+                activeColor: TiffinTheme.brand,
+                onChanged: (v) => _toggleShift(shift, price),
+              ),
             ],
           ),
           const SizedBox(height: 4),
@@ -134,9 +163,9 @@ class CustomerHomeTab extends StatelessWidget {
             children: [
               Text(cutoffText, style: const TextStyle(color: TiffinTheme.warn, fontSize: 12, fontWeight: FontWeight.w500)),
               TextButton.icon(
-                onPressed: () {},
-                icon: const Icon(Icons.pause, size: 16),
-                label: const Text('Pause from here'),
+                onPressed: () => _toggleShift(shift, price),
+                icon: Icon(isOn ? Icons.pause : Icons.play_arrow, size: 16),
+                label: Text(isOn ? 'Pause' : 'Resume'),
                 style: TextButton.styleFrom(foregroundColor: TiffinTheme.inkSecondary),
               ),
             ],
@@ -147,20 +176,52 @@ class CustomerHomeTab extends StatelessWidget {
   }
 }
 
-class CustomerLedgerTab extends StatelessWidget {
+class CustomerLedgerTab extends StatefulWidget {
   const CustomerLedgerTab({super.key});
 
   @override
+  State<CustomerLedgerTab> createState() => _CustomerLedgerTabState();
+}
+
+class _CustomerLedgerTabState extends State<CustomerLedgerTab> {
+  final TiffinService _service = TiffinService();
+
+  @override
   Widget build(BuildContext context) {
+    final orders = _service.orders;
     return ListView(
       padding: const EdgeInsets.all(16),
-      children: const [
-        Text('Monthly Ledger (Khata)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: TiffinTheme.inkPrimary)),
-        SizedBox(height: 16),
-        ListTile(
-          title: Text('December 2026 Summary'),
-          subtitle: Text('Total Tiffins: 45 | Total Billed: ₹3,600'),
-          trailing: Text('₹0.00 Due', style: TextStyle(color: TiffinTheme.ok, fontWeight: FontWeight.bold)),
+      children: [
+        const Text('Monthly Ledger (Khata)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: TiffinTheme.inkPrimary)),
+        const SizedBox(height: 16),
+        if (orders.isEmpty)
+          const Center(
+            child: Text('No orders yet. Toggle a shift on the Today tab to start.',
+                style: TextStyle(color: TiffinTheme.inkSecondary)),
+          )
+        else
+          ...orders.map((o) => ListTile(
+                title: Text('${o.shift} shift — ${o.quantity} tiffin(s)'),
+                subtitle: Text('${o.date} · ${o.status == 'on' ? 'Active' : 'Paused'}'),
+                trailing: Text('₹${o.priceSnapshot * o.quantity}.00',
+                    style: TextStyle(color: o.status == 'on' ? TiffinTheme.ok : TiffinTheme.warn, fontWeight: FontWeight.bold)),
+              )),
+        const SizedBox(height: 24),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: TiffinTheme.brandSoft,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: TiffinTheme.brand),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Current Balance', style: TextStyle(fontWeight: FontWeight.bold, color: TiffinTheme.inkPrimary)),
+              Text('₹${_service.customerBalance.toDouble().toStringAsFixed(2)}',
+                  style: const TextStyle(color: TiffinTheme.ok, fontWeight: FontWeight.bold)),
+            ],
+          ),
         ),
       ],
     );
@@ -175,22 +236,44 @@ class CustomerProfileTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const UserAccountsDrawerHeader(
-          accountName: Text('Rahul Sharma'),
-          accountEmail: Text('rahul@example.com'),
-          currentAccountPicture: CircleAvatar(backgroundColor: TiffinTheme.brand, child: Text('RS', style: TextStyle(color: Colors.white))),
-          decoration: BoxDecoration(color: TiffinTheme.bgSubtle),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: TiffinTheme.bgSubtle, borderRadius: BorderRadius.circular(12)),
+          child: Row(
+            children: [
+              CircleAvatar(backgroundColor: TiffinTheme.brand, child: const Text('RS', style: TextStyle(color: Colors.white))),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Rahul Sharma', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    const Text('rahul@example.com', style: TextStyle(color: TiffinTheme.inkSecondary, fontSize: 13)),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
+        const SizedBox(height: 24),
         ListTile(
           leading: const Icon(Icons.phone),
           title: const Text('Call Kitchen Provider'),
           subtitle: const Text('Annapurna Mess (+91 98111 22333)'),
-          onTap: () {},
+          onTap: () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Dialing +91 98111 22333...')),
+            );
+          },
         ),
         ListTile(
           leading: const Icon(Icons.feedback),
           title: const Text('Send Meal Feedback'),
-          onTap: () {},
+          onTap: () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Feedback opened')),
+            );
+          },
         ),
       ],
     );
