@@ -1,0 +1,28 @@
+# Flutter/Dart/Pub related
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+
+# Android
+.gradle/
+/captures/
+/gradlew
+/gradlew.bat
+/local.properties
+GeneratedPluginRegistrant.java
+key.properties
+**/*.keystore
+**/*.jks
+
+# IDE
+*.iml
+.idea/
+.vscode/
+*.ipr
+*.iws
+
+# OS
+.DS_Store
